@@ -1,0 +1,43 @@
+export const VERIFICATION_STATUSES = [
+  'VALID',
+  'INVALID',
+  'CATCH_ALL',
+  'UNKNOWN',
+  'SPAMTRAP',
+  'ABUSE',
+  'DO_NOT_MAIL',
+];
+
+export const VERIFICATION_SUB_STATUSES = [
+  'NONE',
+  'DISPOSABLE',
+  'ROLE_BASED',
+  'ROLE_BASED_CATCH_ALL',
+  'GLOBAL_SUPPRESSION',
+  'TOXIC',
+  'POSSIBLE_TRAP',
+  'MAILBOX_NOT_FOUND',
+  'FAILED_SYNTAX_CHECK',
+  'NO_DNS_ENTRIES',
+  'GREYLISTED',
+  'ANTISPAM_SYSTEM',
+  'MAIL_SERVER_DID_NOT_RESPOND',
+  'TIMEOUT_EXCEEDED',
+  'MAILBOX_QUOTA_EXCEEDED',
+  'OTHER',
+];
+
+export const REJECTED_SUB_STATUSES = new Set([
+  'DISPOSABLE',
+  'ROLE_BASED',
+  'ROLE_BASED_CATCH_ALL',
+  'GLOBAL_SUPPRESSION',
+  'TOXIC',
+  'POSSIBLE_TRAP',
+]);
+
+export const MAX_BATCH_EMAILS = 5000;
+export const DEFAULT_VERIFICATION_BATCH_CHUNK = 25;
+export const DEFAULT_FRESHNESS_DAYS = 30;
+export const CATCH_ALL_WARNING_MESSAGE =
+  'Catch-all domain: the mail server may accept all addresses, which carries a higher bounce risk.';
