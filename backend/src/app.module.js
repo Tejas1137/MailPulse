@@ -1,12 +1,15 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
 import { PrismaModule } from './database/prisma.module';
 import { TransactionalEmailModule } from './common/email/transactional-email.module';
 import { StorageModule } from './common/storage/storage.module';
+import { RateLimitModule } from './common/rate-limit/rate-limit.module';
+import { RedisThrottlerStorage } from './common/rate-limit/redis-throttler.storage';
+import { DistributedThrottlerGuard } from './common/rate-limit/distributed-throttler.guard';
 import { QueueModule } from './queues/queue.module';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -35,13 +38,21 @@ import { SuperAdminModule } from './modules/super-admin/super-admin.module';
       validate: validateEnv,
       envFilePath: ['.env'],
     }),
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: 60000,
-        limit: 120,
-      },
-    ]),
+    RateLimitModule,
+    ThrottlerModule.forRootAsync({
+      imports: [RateLimitModule],
+      inject: [RedisThrottlerStorage],
+      useFactory: (storage) => ({
+        throttlers: [
+          {
+            name: 'default',
+            ttl: 60000,
+            limit: 120,
+          },
+        ],
+        storage,
+      }),
+    }),
     PrismaModule,
     TransactionalEmailModule,
     StorageModule,
@@ -68,7 +79,7 @@ import { SuperAdminModule } from './modules/super-admin/super-admin.module';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: DistributedThrottlerGuard,
     },
   ],
 })

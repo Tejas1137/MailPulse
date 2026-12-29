@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  isLoopbackHost,
+  isWeakOrPlaceholderSecret,
+  resolveCorsOrigins,
+  resolveTrustProxy,
+} from './security-http.util';
 
 function emptyToUndefined(value) {
   if (typeof value === 'string' && value.trim() === '') {
@@ -44,10 +50,8 @@ const envSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(1).max(65535).default(4000),
     ),
-    FRONTEND_URL: z.preprocess(
-      emptyToUndefined,
-      z.string().min(1).default('http://localhost:3000'),
-    ),
+    FRONTEND_URL: optionalNonEmptyString,
+    TRUST_PROXY: optionalNonEmptyString,
 
     // Database
     DATABASE_URL: optionalNonEmptyString,
@@ -87,6 +91,13 @@ const envSchema = z
       z.string().min(1).default('email-marketing-saas-client'),
     ),
     TOKEN_HASH_SECRET: optionalNonEmptyString,
+
+    // Super Admin platform auth & MFA secrets (dedicated, never reuse customer JWT keys)
+    PLATFORM_ADMIN_JWT_SECRET: optionalNonEmptyString,
+    PLATFORM_ADMIN_MFA_ENCRYPTION_KEY: optionalNonEmptyString,
+
+    // Optional Swagger opt-in (disabled automatically in production unless explicitly set to true)
+    ENABLE_SWAGGER: optionalBooleanString,
 
     // Cookie configuration
     COOKIE_NAME: z.preprocess(
@@ -254,6 +265,206 @@ const envSchema = z
           message:
             'TRANSACTIONAL_EMAIL_FROM is required in production when TRANSACTIONAL_EMAIL_PROVIDER is "resend".',
         });
+      }
+    }
+
+    if (env.TRUST_PROXY !== undefined) {
+      try {
+        resolveTrustProxy(env.TRUST_PROXY);
+      } catch (err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['TRUST_PROXY'],
+          message: err.message,
+        });
+      }
+    }
+
+    if (
+      env.PLATFORM_ADMIN_JWT_SECRET &&
+      env.PLATFORM_ADMIN_JWT_SECRET.trim().length < 32
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['PLATFORM_ADMIN_JWT_SECRET'],
+        message: 'PLATFORM_ADMIN_JWT_SECRET must be at least 32 characters when configured.',
+      });
+    }
+
+    if (
+      env.PLATFORM_ADMIN_MFA_ENCRYPTION_KEY &&
+      env.PLATFORM_ADMIN_MFA_ENCRYPTION_KEY.trim().length < 32
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['PLATFORM_ADMIN_MFA_ENCRYPTION_KEY'],
+        message: 'PLATFORM_ADMIN_MFA_ENCRYPTION_KEY must be at least 32 characters when configured.',
+      });
+    }
+
+    if (env.NODE_ENV === 'production') {
+      try {
+        resolveCorsOrigins(env.FRONTEND_URL, 'production');
+      } catch (err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['FRONTEND_URL'],
+          message: err.message,
+        });
+      }
+
+      const dbUrl = String(env.DATABASE_URL || '').trim();
+      if (!dbUrl) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL'],
+          message: 'DATABASE_URL is required in production.',
+        });
+      } else {
+        try {
+          const parsedDb = new URL(dbUrl);
+          if (parsedDb.protocol !== 'mysql:') {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['DATABASE_URL'],
+              message: 'DATABASE_URL must use mysql:// protocol in production (only mysql:// is supported by Prisma 6).',
+            });
+          }
+          if (/email_saas_user:email_saas_password/i.test(dbUrl)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['DATABASE_URL'],
+              message: 'DATABASE_URL must not use default example credentials in production.',
+            });
+          }
+        } catch {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['DATABASE_URL'],
+            message: 'DATABASE_URL must be a valid MySQL connection URL in production.',
+          });
+        }
+      }
+
+      const requiredProdSecrets = [
+        ['JWT_ACCESS_SECRET', 32],
+        ['JWT_REFRESH_SECRET', 32],
+        ['TOKEN_HASH_SECRET', 32],
+      ];
+      for (const [key, minLen] of requiredProdSecrets) {
+        const val = String(env[key] || '').trim();
+        if (!val || val.length < minLen) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} is required in production (minimum ${minLen} characters).`,
+          });
+        } else if (isWeakOrPlaceholderSecret(val)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} must not use a weak or placeholder value in production.`,
+          });
+        }
+      }
+
+      // Optional secrets must still be strong if configured in production.
+      const optionalStrongProdSecrets = [
+        'PLATFORM_ADMIN_JWT_SECRET',
+        'PLATFORM_ADMIN_MFA_ENCRYPTION_KEY',
+        'UNSUBSCRIBE_TOKEN_SECRET',
+        'DELIVERY_EVENT_WEBHOOK_SECRET',
+        'TRACKING_TOKEN_SECRET',
+      ];
+      for (const key of optionalStrongProdSecrets) {
+        const val = String(env[key] || '').trim();
+        if (!val) continue;
+        if (val.length < 32) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} must be at least 32 characters when configured in production.`,
+          });
+        } else if (isWeakOrPlaceholderSecret(val)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} must not use a weak or placeholder value in production.`,
+          });
+        }
+      }
+
+      // Require REDIS_PASSWORD for non-loopback Redis hosts in production.
+      if (!isLoopbackHost(env.REDIS_HOST)) {
+        const redisPass = String(env.REDIS_PASSWORD || '').trim();
+        if (!redisPass) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['REDIS_PASSWORD'],
+            message: 'REDIS_PASSWORD is required in production when REDIS_HOST is non-loopback.',
+          });
+        } else if (isWeakOrPlaceholderSecret(redisPass)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['REDIS_PASSWORD'],
+            message: 'REDIS_PASSWORD must not use a weak or placeholder value in production.',
+          });
+        }
+      }
+
+      // Require campaign signing/tracking secrets ONLY when SMTP sending is enabled in production.
+      if (env.SMTP_ENABLED === true) {
+        if (!env.SMTP_HOST) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['SMTP_HOST'],
+            message: 'SMTP_HOST is required in production when SMTP_ENABLED=true.',
+          });
+        }
+        if (!env.SMTP_FROM_EMAIL) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['SMTP_FROM_EMAIL'],
+            message: 'SMTP_FROM_EMAIL is required in production when SMTP_ENABLED=true.',
+          });
+        }
+        for (const key of ['UNSUBSCRIBE_TOKEN_SECRET', 'TRACKING_TOKEN_SECRET']) {
+          const val = String(env[key] || '').trim();
+          if (!val || val.length < 32) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: [key],
+              message: `${key} is required in production when SMTP_ENABLED=true (minimum 32 characters).`,
+            });
+          }
+        }
+      }
+
+      // Reject secret reuse across distinct security purposes.
+      const distinctSecretKeys = [
+        'JWT_ACCESS_SECRET',
+        'JWT_REFRESH_SECRET',
+        'TOKEN_HASH_SECRET',
+        'PLATFORM_ADMIN_JWT_SECRET',
+        'PLATFORM_ADMIN_MFA_ENCRYPTION_KEY',
+        'UNSUBSCRIBE_TOKEN_SECRET',
+        'DELIVERY_EVENT_WEBHOOK_SECRET',
+        'TRACKING_TOKEN_SECRET',
+      ];
+      const seenValues = new Map();
+      for (const key of distinctSecretKeys) {
+        const val = String(env[key] || '').trim();
+        if (!val) continue;
+        const priorKey = seenValues.get(val);
+        if (priorKey) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} must not reuse the same secret value as ${priorKey}.`,
+          });
+        } else {
+          seenValues.set(val, key);
+        }
       }
     }
 

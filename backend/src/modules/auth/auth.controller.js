@@ -20,6 +20,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { RequireDistributedThrottle } from '../../common/rate-limit/distributed-throttler.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/utils/zod-validation.pipe';
@@ -46,6 +47,7 @@ export class AuthController {
   }
 
   @Public()
+  @RequireDistributedThrottle()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
@@ -68,6 +70,7 @@ export class AuthController {
   }
 
   @Public()
+  @RequireDistributedThrottle()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -96,6 +99,7 @@ export class AuthController {
   }
 
   @Public()
+  @RequireDistributedThrottle()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('refresh')
   @HttpCode(HttpStatus.OK)

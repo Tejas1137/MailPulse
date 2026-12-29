@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { RequireDistributedThrottle } from '../../common/rate-limit/distributed-throttler.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { ZodValidationPipe } from '../../common/utils/zod-validation.pipe';
 import {
@@ -44,6 +45,7 @@ export class SuperAdminAuthController {
 
   @Post('login')
   @SuperAdminPublic()
+  @RequireDistributedThrottle()
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   @HttpCode(HttpStatus.OK)
   @Bind(Body(new ZodValidationPipe(superAdminLoginSchema)), Req(), Res({ passthrough: true }))
@@ -53,6 +55,7 @@ export class SuperAdminAuthController {
 
   @Post('mfa/challenge')
   @SuperAdminPublic()
+  @RequireDistributedThrottle()
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   @HttpCode(HttpStatus.OK)
   @Bind(Body(new ZodValidationPipe(mfaVerifyChallengeSchema)), Req(), Res({ passthrough: true }))
@@ -68,6 +71,7 @@ export class SuperAdminAuthController {
   }
 
   @Post('mfa/enroll/start')
+  @RequireDistributedThrottle()
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   @HttpCode(HttpStatus.OK)
   @Bind(CurrentPlatformAdmin(), Body(new ZodValidationPipe(mfaStartEnrollmentSchema)), Req())
@@ -76,6 +80,7 @@ export class SuperAdminAuthController {
   }
 
   @Post('mfa/enroll/confirm')
+  @RequireDistributedThrottle()
   @Throttle({ default: { ttl: 60000, limit: 10 } })
   @HttpCode(HttpStatus.OK)
   @Bind(
@@ -89,6 +94,7 @@ export class SuperAdminAuthController {
   }
 
   @Post('mfa/recovery/regenerate')
+  @RequireDistributedThrottle()
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   @HttpCode(HttpStatus.OK)
   @Bind(CurrentPlatformAdmin(), Body(new ZodValidationPipe(mfaRegenerateRecoverySchema)), Req())
@@ -97,6 +103,7 @@ export class SuperAdminAuthController {
   }
 
   @Post('mfa/disable')
+  @RequireDistributedThrottle()
   @Throttle({ default: { ttl: 60000, limit: 5 } })
   @HttpCode(HttpStatus.OK)
   @Bind(CurrentPlatformAdmin(), Body(new ZodValidationPipe(mfaDisableSchema)), Req())
@@ -106,6 +113,7 @@ export class SuperAdminAuthController {
 
   @Post('refresh')
   @SuperAdminPublic()
+  @RequireDistributedThrottle()
   @Throttle({ default: { ttl: 60000, limit: 30 } })
   @HttpCode(HttpStatus.OK)
   @Bind(Req(), Res({ passthrough: true }))

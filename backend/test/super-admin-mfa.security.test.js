@@ -44,9 +44,30 @@ test('encryptMfaSecret / decryptMfaSecret use AES-256-GCM v1 envelope and reject
   assert.equal(env.includes(plain), false);
   assert.equal(decryptMfaSecret(env, TEST_MFA_KEY), plain);
 
-  // Flip last char -> authentication tag verification MUST fail!
-  const tampered = `${env.slice(0, -1)}${env.endsWith('A') ? 'B' : 'A'}`;
-  assert.throws(() => decryptMfaSecret(tampered, TEST_MFA_KEY));
+  // Deterministically mutate a real ciphertext byte (byte 0) -> MUST fail auth tag!
+  const parts = env.split(':');
+  const ctBuf = Buffer.from(parts[3], 'base64url');
+  ctBuf[0] ^= 0xff;
+  parts[3] = ctBuf.toString('base64url');
+  assert.throws(() => decryptMfaSecret(parts.join(':'), TEST_MFA_KEY));
+
+  // Deterministically mutate a real authTag byte (byte 0) -> MUST fail auth tag!
+  const tagParts = env.split(':');
+  const tagBuf = Buffer.from(tagParts[2], 'base64url');
+  tagBuf[0] ^= 0xff;
+  tagParts[2] = tagBuf.toString('base64url');
+  assert.throws(() => decryptMfaSecret(tagParts.join(':'), TEST_MFA_KEY));
+
+  // Mutating unused base64url trailing bit (non-canonical encoding) -> MUST also reject!
+  const lastChar = env[env.length - 1];
+  const nonCanonical = `${env.slice(0, -1)}${lastChar === 'A' ? 'B' : 'A'}`;
+  assert.throws(() => decryptMfaSecret(nonCanonical, TEST_MFA_KEY));
+
+  // Oversized envelope -> MUST reject before splitting/decoding!
+  assert.throws(() => decryptMfaSecret(`v1:${'a'.repeat(1200)}:b:c`, TEST_MFA_KEY));
+  assert.throws(() => decryptMfaSecret('', TEST_MFA_KEY));
+  assert.throws(() => decryptMfaSecret(null, TEST_MFA_KEY));
+
   // Wrong key MUST fail!
   assert.throws(() => decryptMfaSecret(env, `${TEST_MFA_KEY}-different`));
 });

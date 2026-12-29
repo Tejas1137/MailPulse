@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { RequireDistributedThrottle } from '../../common/rate-limit/distributed-throttler.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { ZodValidationPipe } from '../../common/utils/zod-validation.pipe';
 import { AuthTokensService } from './auth-tokens.service';
@@ -28,6 +29,7 @@ export class AuthTokensController {
   }
 
   @Public()
+  @RequireDistributedThrottle()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('email-verification/request')
   @HttpCode(HttpStatus.OK)
@@ -39,6 +41,7 @@ export class AuthTokensController {
   }
 
   @Public()
+  @RequireDistributedThrottle()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('email-verification/confirm')
   @HttpCode(HttpStatus.OK)
@@ -51,6 +54,7 @@ export class AuthTokensController {
   }
 
   @Public()
+  @RequireDistributedThrottle()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('password-reset/request')
   @HttpCode(HttpStatus.OK)
@@ -62,6 +66,7 @@ export class AuthTokensController {
   }
 
   @Public()
+  @RequireDistributedThrottle()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('password-reset/confirm')
   @HttpCode(HttpStatus.OK)

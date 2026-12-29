@@ -80,14 +80,31 @@ export function encryptMfaSecret(plainBase32Secret, rawKey) {
   ].join(':');
 }
 
+export const MAX_MFA_ENVELOPE_LENGTH = 1024;
+
 export function decryptMfaSecret(envelope, rawKey) {
-  const parts = String(envelope || '').split(':');
+  if (
+    typeof envelope !== 'string' ||
+    envelope.length === 0 ||
+    envelope.length > MAX_MFA_ENVELOPE_LENGTH
+  ) {
+    throw new Error('Encrypted MFA secret envelope is invalid or exceeds maximum allowed length.');
+  }
+  const parts = envelope.split(':');
   if (parts.length !== 4 || parts[0] !== MFA_ENVELOPE_VERSION) {
     throw new Error('Encrypted MFA secret envelope is invalid or uses an unsupported version.');
   }
   const iv = Buffer.from(parts[1], 'base64url');
   const authTag = Buffer.from(parts[2], 'base64url');
   const ciphertext = Buffer.from(parts[3], 'base64url');
+  // Reject non-canonical base64url encodings (prevents silent trailing padding-bit mutations).
+  if (
+    iv.toString('base64url') !== parts[1] ||
+    authTag.toString('base64url') !== parts[2] ||
+    ciphertext.toString('base64url') !== parts[3]
+  ) {
+    throw new Error('Encrypted MFA secret contains non-canonical base64url encoding.');
+  }
   if (iv.length !== 12 || authTag.length !== 16 || ciphertext.length === 0) {
     throw new Error('Encrypted MFA secret components are malformed.');
   }

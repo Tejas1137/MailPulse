@@ -26,7 +26,18 @@ async function run() {
   assert(!token.includes('22222222'), 'Token must NOT expose readable campaign ID');
   assert(!token.includes('shortCodeAbc123'), 'Token must NOT expose link shortCode');
   assert.deepStrictEqual(decryptTrackingToken(token, secret), payload);
-  assert.strictEqual(decryptTrackingToken(token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A'), secret), null);
+  // Deterministically flip a real ciphertext byte -> MUST fail GCM auth tag!
+  const tokenBuf = Buffer.from(token, 'base64url');
+  tokenBuf[tokenBuf.length - 1] ^= 0xff;
+  assert.strictEqual(decryptTrackingToken(tokenBuf.toString('base64url'), secret), null);
+  // Deterministically flip an authTag byte (offset 12) -> MUST fail GCM auth tag!
+  const tagBuf = Buffer.from(token, 'base64url');
+  tagBuf[12] ^= 0xff;
+  assert.strictEqual(decryptTrackingToken(tagBuf.toString('base64url'), secret), null);
+  // Mutating unused base64url trailing bit (non-canonical encoding) -> MUST reject!
+  const lastChar = token[token.length - 1];
+  const nonCanonicalToken = `${token.slice(0, -1)}${lastChar === 'A' ? 'B' : 'A'}`;
+  assert.strictEqual(decryptTrackingToken(nonCanonicalToken, secret), null);
   assert.strictEqual(decryptTrackingToken(token, 'wrong-secret-0123456789abcdef'), null);
 
   // 2. Safe redirect URL validation blocks open redirects & dangerous schemes

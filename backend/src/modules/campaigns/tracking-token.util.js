@@ -34,6 +34,8 @@ export function decryptTrackingToken(token, secret) {
   try {
     const key = deriveKey(secret);
     const buf = Buffer.from(token, 'base64url');
+    // Reject non-canonical base64url encodings (prevents silent trailing padding-bit mutations).
+    if (buf.toString('base64url') !== token) return null;
     if (buf.length < 29) return null;
     const iv = buf.subarray(0, 12);
     const authTag = buf.subarray(12, 28);

@@ -70,18 +70,25 @@ async function run() {
 
     // 2. Env validation enforces HTTPS for STORAGE_PUBLIC_BASE_URL in production
     {
+      const prodBaseEnv = {
+        NODE_ENV: 'production',
+        FRONTEND_URL: 'https://app.mailpulse.test',
+        DATABASE_URL: 'mysql://app_prod:Str0ngDbPass987@db.internal:3306/mailpulse',
+        JWT_ACCESS_SECRET: 'J9mK2pL5qR8sT1vW4xY7zA0bC3dE6fG9hI2jK5',
+        JWT_REFRESH_SECRET: 'Q4wE7rT0yU3iO6pA9sD2fG5hJ8kL1zX4cV7bN0',
+        TOKEN_HASH_SECRET: 'M6nB9vC2xZ5lK8jH1gF4dS7aP0oI3uY6tR9eW2',
+        STORAGE_PROVIDER: 'database',
+      };
       assert.throws(
         () =>
           validateEnv({
-            NODE_ENV: 'production',
-            STORAGE_PROVIDER: 'database',
+            ...prodBaseEnv,
             STORAGE_PUBLIC_BASE_URL: 'http://cdn.mailpulse.test',
           }),
         /https:\/\//,
       );
       const validProd = validateEnv({
-        NODE_ENV: 'production',
-        STORAGE_PROVIDER: 'database',
+        ...prodBaseEnv,
         STORAGE_PUBLIC_BASE_URL: 'https://assets.mailpulse.test',
       });
       assert.strictEqual(validProd.STORAGE_PROVIDER, 'database');
